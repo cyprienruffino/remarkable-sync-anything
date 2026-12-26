@@ -1,0 +1,126 @@
+// The engine: keeps the declared files and the envelopes in the cloud
+// folder in step, as the planner says.
+//
+// It runs in xochitl, and does the file work itself; the library's work
+// (importing a PDF, removing documents, listing the cloud folder) is done
+// by a QML glue around it, which holds xochitl's library objects:
+//
+//  - the glue calls setRemote() with the folder's documents whenever they
+//    change;
+//  - the engine emits importRequested() and removeRequested(), and the glue
+//    answers with imported() / importFailed() and removed();
+//  - conflicts are listed in `conflicts`, and the glue calls resolve().
+#pragma once
+
+#include "planner.h"
+
+#include <QFileSystemWatcher>
+#include <QHash>
+#include <QJsonObject>
+#include <QObject>
+#include <QSet>
+#include <QStringList>
+#include <QTimer>
+#include <QVariantList>
+
+namespace sync_anything {
+
+struct Config {
+    QString home = "/home/root";
+    // Declarations: JSON files of the form {"paths": ["relative/path", ...]}
+    QString declarations;
+    QString stateDir;
+    QString trashDir;
+    // Where xochitl keeps the documents' files
+    QString xochitlDir;
+    QString device;
+    // Larger files aren't synced
+    qint64 maxSize = 32 << 20;
+    // Trash entries older than this are deleted
+    int trashDays = 30;
+
+    // The paths below home, and the device's name, filled in where empty
+    Config resolved() const;
+};
+
+class Engine : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantList conflicts READ conflicts NOTIFY conflictsChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QStringList declared READ declared NOTIFY declaredChanged)
+
+public:
+    explicit Engine(const Config &config, QObject *parent = nullptr);
+
+    // Each: {path, localSize, localModified (ms), cloudDevice, cloudModified (ms)}
+    QVariantList conflicts() const;
+    bool busy() const;
+    QStringList declared() const { return m_roots; }
+
+    // The glue's side
+    Q_INVOKABLE void setRemote(const QStringList &docIds);
+    Q_INVOKABLE void imported(const QString &docId, const QString &sourceUrl);
+    Q_INVOKABLE void importFailed(const QString &sourceUrl, const QString &reason);
+    Q_INVOKABLE void removed(const QStringList &docIds);
+    Q_INVOKABLE void resolve(const QString &path, bool keepLocal);
+    // Reconciles now (as soon as the work under way is done)
+    Q_INVOKABLE void sync();
+
+signals:
+    void importRequested(const QString &fileUrl, const QString &visibleName);
+    void removeRequested(const QStringList &docIds);
+    void conflictsChanged();
+    void busyChanged();
+    void declaredChanged();
+    void message(const QString &text);
+
+private:
+    struct Upload {
+        QString path;
+        QString sha256;
+        QString file;
+        QList<QString> removeDocs;
+        QList<RemoteEnvelope> save;
+    };
+
+    void reconcile();
+    void loadDeclarations();
+    bool covered(const QString &path) const;
+    QHash<QString, LocalFile> scanLocal();
+    QHash<QString, QList<RemoteEnvelope>> readRemote(bool *waiting);
+    void apply(const PathInput &input, const Plan &plan);
+    bool writeLocal(const QString &path, const QByteArray &data);
+    void trash(const QString &path, const QByteArray *cloudData = nullptr);
+    void purgeTrash();
+    void requestRemoval(const QList<QString> &docIds, const QList<RemoteEnvelope> &save);
+    void flushRemovals();
+    void watch();
+    void finishStep();
+    void loadState();
+    void saveState();
+    QString absolute(const QString &path) const;
+
+    Config m_config;
+    QStringList m_roots;
+    QStringList m_remote;
+    bool m_remoteKnown = false;
+    // Envelope headers by document (a document's PDF never changes)
+    QHash<QString, std::optional<Header>> m_headers;
+    // The state: last synced versions, the local hash cache, resolutions
+    QJsonObject m_files;
+    QJsonObject m_resolutions;
+    QHash<QString, Plan> m_conflicts;
+    QHash<QString, PathInput> m_conflictInputs;
+    QHash<QString, Upload> m_uploads; // by file URL
+    QSet<QString> m_removing;
+    QStringList m_toRemove;
+    QSet<QString> m_tooLarge;
+    int m_counter = 0;
+    bool m_dirty = false;
+    QFileSystemWatcher m_watcher;
+    QTimer m_debounce;
+    QTimer m_periodic;
+    QString m_trashStamp;
+};
+
+} // namespace sync_anything
