@@ -301,7 +301,8 @@ void Engine::apply(const PathInput &in, const Plan &p)
         // xochitl names the document after the file: the path, readable
         const QString dir = QString("%1/%2").arg(outbox).arg(++m_counter);
         QDir().mkpath(dir);
-        const QString file = dir + "/" + QString(path).replace('/', QString::fromUtf8(" \u203a ")) + ".pdf";
+        const QString file = dir + "/" + QString::fromUtf8(DOCUMENT_PREFIX)
+            + QString(path).replace('/', QString::fromUtf8(" \u203a ")) + ".pdf";
         QSaveFile out(file);
         if (!out.open(QIODevice::WriteOnly) || out.write(pdf) != pdf.size() || !out.commit()) {
             emit message(QString("Couldn't write %1").arg(file));

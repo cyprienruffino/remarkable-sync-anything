@@ -43,6 +43,10 @@ Item {
                 if (e && e.type === 1 && !e.isTrashed) {
                     docs.push(doc)
                     objects[doc] = kids[i]
+                    // The library's views hide envelopes by this prefix
+                    const name = String(e.visibleName)
+                    if (!name.startsWith(SyncAnything.documentPrefix))
+                        LibraryController.setVisibleName(doc, SyncAnything.documentPrefix + name)
                 }
             }
         }

@@ -50,6 +50,7 @@ class Engine : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QStringList declared READ declared NOTIFY declaredChanged)
     Q_PROPERTY(QString folderName READ folderName CONSTANT)
+    Q_PROPERTY(QString documentPrefix READ documentPrefix CONSTANT)
 
 public:
     explicit Engine(const Config &config, QObject *parent = nullptr);
@@ -59,6 +60,7 @@ public:
     bool busy() const;
     QStringList declared() const { return m_roots; }
     QString folderName() const { return FOLDER; }
+    QString documentPrefix() const { return QString::fromUtf8(DOCUMENT_PREFIX); }
 
     // The glue's side
     Q_INVOKABLE void setRemote(const QStringList &docIds);
@@ -73,6 +75,8 @@ public:
     Q_INVOKABLE QStringList folders() const;
 
     static constexpr char FOLDER[] = "remarkable-sync-anything";
+    // Envelopes' names start with it (xochitl's views hide them by it)
+    static constexpr char DOCUMENT_PREFIX[] = "\u21c5 ";
 
 signals:
     void importRequested(const QString &fileUrl);

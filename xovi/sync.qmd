@@ -14,3 +14,68 @@ AFFECT /qml/device/view/main/MainView.qml
         }
     END TRAVERSE
 END AFFECT
+
+; Hides the cloud folder and the envelopes from the library's grid and list
+; views (folders, files, search results, filters, moving), wrapping their
+; models in FilterModel (qml/FilterModel.qml). The models inside are
+; xochitl's, as they are.
+AFFECT /qml/device/view/syncserviceexplorer/ContentGridView.qml
+    IMPORT remarkable.syncanything 1.0
+    TRAVERSE GridView > GridView:header
+        REPLACE model WITH {
+            model: FilterModel {
+                source: EntitySortedListModel {
+                    typeFilter: EntitySortedListModel.Filter.Folder
+                    sortType: EntitySortedListModel.SortType.Alphabetically
+                    currentSortOrder: Qt.DescendingOrder
+                    model: gridView.currentModel
+                }
+            }
+        }
+    END TRAVERSE
+    TRAVERSE GridView
+        REPLACE model WITH {
+            model: FilterModel {
+                documents: true
+                source: EntitySortedListModel {
+                    typeFilter: EntitySortedListModel.Filter.AllNonFolders
+                    model: gridView.currentModel
+                    sortType: gridView.sortType
+                    onSortTypeChanged: gridView.positionViewAtBeginning()
+                    currentSortOrder: gridView.sortOrder
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT
+
+AFFECT /qml/device/view/syncserviceexplorer/ContentListView.qml
+    IMPORT remarkable.syncanything 1.0
+    TRAVERSE ListView > ListView:header
+        REPLACE model WITH {
+            model: FilterModel {
+                source: EntitySortedListModel {
+                    typeFilter: EntitySortedListModel.Filter.Folder
+                    sortType: EntitySortedListModel.SortType.Alphabetically
+                    currentSortOrder: Qt.DescendingOrder
+                    model: listView.currentModel
+                }
+            }
+        }
+    END TRAVERSE
+    TRAVERSE ListView
+        REPLACE model WITH {
+            model: FilterModel {
+                documents: true
+                source: EntitySortedListModel {
+                    id: filesModel
+                    typeFilter: EntitySortedListModel.Filter.AllNonFolders
+                    model: listView.currentModel
+                    sortType: listView.sortType
+                    currentSortOrder: listView.sortOrder
+                    onSortTypeChanged: listView.positionViewAtBeginning()
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT

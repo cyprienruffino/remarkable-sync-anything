@@ -1,5 +1,6 @@
 // The xovi extension: registers the engine as a QML singleton, and adds
-// the patch that loads the glue (and the glue's QML) to xochitl's.
+// the patches (the glue in the main view, the hiding in the library's
+// views) to xochitl's, and their QML.
 #include "engine.h"
 #include "xovi.h"
 
@@ -21,6 +22,8 @@ extern "C" void _xovi_construct()
         QQmlEngine::setObjectOwnership(engine, QQmlEngine::CppOwnership);
         return engine;
     });
+    // The model the patched library views use
+    qmlRegisterType(QUrl("qrc:/remarkable-sync-anything/FilterModel.qml"), "remarkable.syncanything", 1, 0, "FilterModel");
     qt_resource_rebuilder$qmldiff_add_external_diff(r$syncDiff, "remarkable-sync-anything: the glue in the main view");
     // As AppLoad does: qmldiff may process our QML, but can't fill slots yet
     qt_resource_rebuilder$qmldiff_disable_slots_while_processing();
