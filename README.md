@@ -34,7 +34,8 @@ and then.
 
 - **Paths are the same on every tablet**, relative to `/home/root`. Declare
   a path on each tablet that should have it. A tablet ignores envelopes for
-  paths it doesn't declare.
+  paths it doesn't declare; its app lists what the other tablets sync, each
+  with a *Sync here too* button.
 - **A folder syncs every file below it**, recursively. Empty folders,
   symbolic links, permissions and modification times aren't synced:
   received files are written with default permissions.
@@ -80,8 +81,9 @@ and then.
 An envelope is a one-page PDF:
 
 - the file is the PDF's attachment, which any PDF reader can save;
-- a JSON header next to it gives its path, its SHA-256 and size, the version
-  it replaced, the device that wrote it and when;
+- a JSON header next to it gives its path, the declared path it was synced
+  under, its SHA-256 and size, the version it replaced, the device that
+  wrote it and when;
 - the page says what the document is.
 
 `codec/` reads and writes them (C++, QtCore). The reader only accepts

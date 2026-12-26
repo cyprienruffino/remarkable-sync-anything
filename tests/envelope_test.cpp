@@ -73,6 +73,20 @@ int main(int argc, char **argv)
         CHECK(e && e->header.parent == sha256("old") && e->header.sha256 == sha256("new") && e->header.size == 3);
     }
 
+    // The root: kept; refused when unsafe or not holding the path
+    {
+        Header h = sample("a/b/c.txt");
+        h.root = "a/b";
+        auto e = decode(encode("x", h));
+        CHECK(e && e->header.root == "a/b");
+        for (const char *bad : { "../a", "a/bb", "x", "/a" }) {
+            h.root = bad;
+            CHECK(!decode(encode("x", h)));
+        }
+        h.root = "a/b/c.txt";
+        CHECK(decode(encode("x", h)).has_value());
+    }
+
     // Unsafe paths: encoded (the writer trusts its caller), refused on reading
     for (const char *path : { "", "/etc/passwd", "../x", "a/../../x", "a//b", "./a", "a/.", "a\\b" }) {
         QString error;

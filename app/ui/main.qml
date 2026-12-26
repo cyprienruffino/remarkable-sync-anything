@@ -97,6 +97,46 @@ Rectangle {
                 font.pixelSize: 26
                 text: "Nothing is synced yet. Add a folder or a file below the home folder (/home/root), on each tablet that should have it."
             }
+            // What other tablets sync and this one doesn't
+            Column {
+                visible: SyncAnything.offered.length > 0
+                width: parent.width
+                spacing: 12
+                Text {
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 26
+                    font.bold: true
+                    text: "Synced by other tablets"
+                }
+                Repeater {
+                    model: SyncAnything.offered
+                    delegate: Rectangle {
+                        required property string modelData
+                        width: parent.width
+                        height: 100
+                        border.width: 2
+                        radius: 10
+                        Text {
+                            anchors { left: parent.left; right: here.left; verticalCenter: parent.verticalCenter; margins: 20 }
+                            elide: Text.ElideMiddle
+                            font.pixelSize: 28
+                            text: modelData
+                        }
+                        Button {
+                            id: here
+                            anchors { right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 }
+                            text: "Sync here too"
+                            onClicked: root.error = SyncAnything.declare(parent.modelData)
+                        }
+                    }
+                }
+                Text {
+                    font.pixelSize: 26
+                    font.bold: true
+                    text: "Synced here"
+                }
+            }
             ListView {
                 width: parent.width
                 height: parent.height - y

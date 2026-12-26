@@ -359,6 +359,22 @@ int main(int argc, char **argv)
         CHECK(!u.engine->log().isEmpty());
     }
 
+    // What another tablet syncs is offered here, by its declared folder
+    {
+        Tablet o1("o1", { "shared/notes" }), o2("o2", {});
+        write(o1.file("shared/notes/deep/n.txt"), "note");
+        o1.pull();
+        o1.sync();
+        o2.pull();
+        o2.sync();
+        CHECK(o2.engine->offered().contains("shared/notes"));
+        CHECK(!QFile::exists(o2.file("shared/notes/deep/n.txt")));
+        CHECK(o2.engine->declare(o2.engine->offered().value(o2.engine->offered().indexOf("shared/notes"))) == "");
+        o2.sync();
+        CHECK(read(o2.file("shared/notes/deep/n.txt")) == "note");
+        CHECK(!o2.engine->offered().contains("shared/notes"));
+    }
+
     // The cloud folders, from xochitl's metadata, oldest first
     {
         Tablet h("h");

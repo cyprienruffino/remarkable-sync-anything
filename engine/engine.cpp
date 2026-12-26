@@ -329,6 +329,8 @@ void Engine::apply(const PathInput &in, const Plan &p)
         Header h;
         h.path = path;
         h.parent = p.uploadParent;
+        for (const QString &root : std::as_const(m_roots))
+            if (within(path, root)) h.root = root;
         h.device = m_config.device;
         h.modified = QFileInfo(absolute(path)).lastModified().toMSecsSinceEpoch();
         const QByteArray pdf = encode(*data, h);
@@ -497,6 +499,7 @@ QHash<QString, LocalFile> Engine::scanLocal()
 QHash<QString, QList<RemoteEnvelope>> Engine::readRemote(bool *waiting)
 {
     QHash<QString, QList<RemoteEnvelope>> out;
+    QStringList offered;
     for (const QString &id : m_remote) {
         if (m_removing.contains(id)) continue;
         if (!m_headers.contains(id)) {
@@ -510,7 +513,18 @@ QHash<QString, QList<RemoteEnvelope>> Engine::readRemote(bool *waiting)
             if (!m_headers[id]) emit message(QString("Ignored the document %1 in the folder: %2").arg(id, error));
         }
         const auto &h = m_headers[id];
-        if (h && covered(h->path)) out[h->path].append(RemoteEnvelope{ id, *h });
+        if (!h) continue;
+        if (covered(h->path)) out[h->path].append(RemoteEnvelope{ id, *h });
+        else {
+            const QString offer = h->root.isEmpty() ? h->path : h->root;
+            if (validDeclaration(offer).isEmpty()) offered.append(offer);
+        }
+    }
+    offered.removeDuplicates();
+    offered.sort();
+    if (!*waiting && offered != m_offered) {
+        m_offered = offered;
+        emit offeredChanged();
     }
     return out;
 }

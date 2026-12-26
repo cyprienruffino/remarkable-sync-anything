@@ -53,6 +53,7 @@ class Engine : public QObject {
     Q_PROPERTY(QString documentPrefix READ documentPrefix CONSTANT)
     Q_PROPERTY(QStringList userDeclared READ userDeclared NOTIFY declaredChanged)
     Q_PROPERTY(QStringList log READ log NOTIFY logChanged)
+    Q_PROPERTY(QStringList offered READ offered NOTIFY offeredChanged)
     Q_PROPERTY(qint64 lastSync READ lastSync NOTIFY logChanged)
 
 public:
@@ -66,6 +67,9 @@ public:
     QString documentPrefix() const { return QString::fromUtf8(DOCUMENT_PREFIX); }
     QStringList userDeclared() const { return m_userRoots; }
     QStringList log() const { return m_log; }
+    // What other tablets sync and this one doesn't: their declared paths
+    // (or, from envelopes without one, the files)
+    QStringList offered() const { return m_offered; }
     qint64 lastSync() const { return m_lastSync; }
 
     // The glue's side
@@ -105,6 +109,7 @@ signals:
     void declaredChanged();
     void message(const QString &text);
     void logChanged();
+    void offeredChanged();
 
 private:
     struct Upload {
@@ -139,6 +144,7 @@ private:
     QStringList m_roots;
     QStringList m_userRoots;
     QStringList m_log;
+    QStringList m_offered;
     qint64 m_lastSync = 0;
     QStringList m_remote;
     bool m_remoteKnown = false;

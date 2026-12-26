@@ -65,6 +65,7 @@ QJsonObject toJson(const Header &h)
     return QJsonObject{
         { "format", h.format },
         { "path", h.path },
+        { "root", h.root },
         { "sha256", h.sha256 },
         { "size", h.size },
         { "parent", h.parent },
@@ -242,12 +243,15 @@ std::optional<Header> parseHeader(const QByteArray &json, QString *error)
     h.sha256 = o.value("sha256").toString();
     h.size = o.value("size").toInteger(-1);
     h.parent = o.value("parent").toString();
+    h.root = o.value("root").toString();
     h.device = o.value("device").toString();
     h.modified = o.value("modified").toInteger(0);
     if (h.format < 1) return fail(error, "header: no format"), std::nullopt;
     if (h.format > FORMAT)
         return fail(error, QString("envelope format %1: update remarkable-sync-anything").arg(h.format)), std::nullopt;
     if (!isSafePath(h.path)) return fail(error, "header: unsafe path \"" + h.path + "\""), std::nullopt;
+    if (!h.root.isEmpty() && (!isSafePath(h.root) || (h.path != h.root && !h.path.startsWith(h.root + '/'))))
+        return fail(error, "header: bad root \"" + h.root + "\""), std::nullopt;
     if (!isSha256(h.sha256) || h.size < 0 || (!h.parent.isEmpty() && !isSha256(h.parent)))
         return fail(error, "header: bad hash or size"), std::nullopt;
     return h;

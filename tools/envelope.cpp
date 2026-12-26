@@ -58,7 +58,7 @@ int main(int argc, char **argv)
         if (!readAll(argv[2], &in)) return 1;
         const auto h = readHeader(in, &error);
         if (!h) return std::fprintf(stderr, "%s\n", qPrintable(error)), 1;
-        const QJsonObject o{ { "format", h->format }, { "path", h->path }, { "sha256", h->sha256 }, { "size", h->size },
+        const QJsonObject o{ { "format", h->format }, { "path", h->path }, { "root", h->root }, { "sha256", h->sha256 }, { "size", h->size },
             { "parent", h->parent }, { "device", h->device }, { "modified", h->modified } };
         std::printf("%s", QJsonDocument(o).toJson().constData());
         return 0;

@@ -27,6 +27,9 @@ struct Header {
     // The file's SHA-256 (hex) and size
     QString sha256;
     qint64 size = 0;
+    // The declared path the file was synced under (path itself, or a folder
+    // holding it): other tablets offer to sync it too. Optional
+    QString root;
     // The SHA-256 of the version this one replaced ("" for a new file):
     // two versions with the same parent are a conflict
     QString parent;
