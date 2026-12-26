@@ -653,6 +653,11 @@ QString Engine::undeclare(const QString &path)
     return writeUserDeclarations(paths);
 }
 
+bool Engine::canDeclare(const QString &path) const
+{
+    return validDeclaration(path).isEmpty();
+}
+
 QVariantList Engine::listDirectory(const QString &path) const
 {
     QVariantList out;
@@ -661,8 +666,14 @@ QVariantList Engine::listDirectory(const QString &path) const
     for (const QFileInfo &info : dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden | QDir::NoSymLinks,
              QDir::DirsFirst | QDir::Name | QDir::IgnoreCase)) {
         const QString rel = path.isEmpty() ? info.fileName() : path + "/" + info.fileName();
-        if (!validDeclaration(rel).isEmpty()) continue;
-        out.append(QVariantMap{ { "name", info.fileName() }, { "path", rel }, { "isDir", info.isDir() } });
+        // Refused paths aren't listed; folders holding one (.local, holding
+        // xochitl's documents) are, to browse into, but can't be synced whole
+        const auto inside = [&](const QStringList &refused) {
+            return std::any_of(refused.begin(), refused.end(), [&](const QString &i) { return within(rel, i); });
+        };
+        if (inside(INTERNAL) || inside(PER_DEVICE)) continue;
+        out.append(QVariantMap{ { "name", info.fileName() }, { "path", rel }, { "isDir", info.isDir() },
+            { "syncable", validDeclaration(rel).isEmpty() } });
     }
     return out;
 }

@@ -84,7 +84,9 @@ public:
     // (synced.d/user.json), and return an error, or "".
     Q_INVOKABLE QString declare(const QString &path);
     Q_INVOKABLE QString undeclare(const QString &path);
-    // A folder's entries, for picking paths: [{name, path, isDir}]
+    // Whether path may be synced
+    Q_INVOKABLE bool canDeclare(const QString &path) const;
+    // A folder's entries, for picking paths: [{name, path, isDir, syncable}]
     Q_INVOKABLE QVariantList listDirectory(const QString &path) const;
     // The trash, newest first: [{file, path, when (ms), fromCloud}]
     Q_INVOKABLE QVariantList trashEntries() const;

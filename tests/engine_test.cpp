@@ -324,6 +324,12 @@ int main(int argc, char **argv)
         for (const QVariant &v : u.engine->listDirectory("")) sawNotes |= v.toMap()["name"] == "notes";
         for (const QVariant &v : u.engine->listDirectory(".local/share")) sawLocal |= v.toMap()["name"] == "remarkable";
         CHECK(sawNotes && !sawLocal);
+        // .local holds xochitl's documents: listed, to browse, not syncable
+        bool dotLocal = false;
+        for (const QVariant &v : u.engine->listDirectory(""))
+            if (v.toMap()["name"] == ".local") dotLocal = !v.toMap()["syncable"].toBool();
+        CHECK(dotLocal);
+        CHECK(!u.engine->canDeclare(".local") && u.engine->canDeclare(".local/share/score"));
         CHECK(u.engine->listDirectory("../..").isEmpty());
         // a deletion from elsewhere goes to the trash, and comes back
         QString aDoc;

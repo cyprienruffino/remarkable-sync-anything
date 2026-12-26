@@ -155,7 +155,7 @@ Rectangle {
                 }
                 Button {
                     text: "Sync this folder"
-                    enabled: root.folder !== ""
+                    enabled: root.folder !== "" && SyncAnything.canDeclare(root.folder)
                     onClicked: root.declare(root.folder)
                 }
                 Button { text: "Cancel"; onClicked: root.browsing = false }
@@ -176,7 +176,8 @@ Rectangle {
                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 20 }
                         elide: Text.ElideMiddle
                         font.pixelSize: 28
-                        text: (modelData.isDir ? "▸ " : "") + modelData.name + (modelData.isDir ? "" : "   (tap to sync this file)")
+                        text: (modelData.isDir ? "▸ " : "") + modelData.name
+                            + (modelData.isDir ? "" : modelData.syncable ? "   (tap to sync this file)" : "")
                     }
                     MouseArea {
                         anchors.fill: parent
