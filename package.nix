@@ -1,6 +1,6 @@
 # remarkable-sync-anything: the xovi extension (remarkable-sync-anything.so),
-# with the engine, the envelope codec and the glue's QML compiled in, and the
-# AppLoad app (app/: its folder).
+# with the engine, the envelope codec and the glue's QML compiled in, in
+# $out, and the AppLoad app's folder, in $app.
 #
 # For reNix (https://github.com/cyprienruffino/reNix), which calls it with
 # callPackage: mkXochitlLibrary is reNix's builder of libraries loaded into
@@ -28,6 +28,7 @@ mkXochitlLibrary {
   pname = "remarkable-sync-anything";
   version = "0.1.0";
   inherit src;
+  outputs = [ "out" "app" ];
   nativeBuildInputs = [ python3 ];
 
   buildPhase = ''
@@ -56,7 +57,7 @@ mkXochitlLibrary {
   installPhase = ''
     runHook preInstall
     install -Dm644 remarkable-sync-anything.so $out/remarkable-sync-anything.so
-    install -Dm644 -t $out/app app/manifest.json app/icon.png app/resources.rcc
+    install -Dm644 -t $app app/manifest.json app/icon.png app/resources.rcc
     runHook postInstall
   '';
 
