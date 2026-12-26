@@ -14,6 +14,7 @@
 
 #include "planner.h"
 
+#include <QElapsedTimer>
 #include <QFileSystemWatcher>
 #include <QHash>
 #include <QJsonObject>
@@ -48,6 +49,7 @@ class Engine : public QObject {
     Q_PROPERTY(QVariantList conflicts READ conflicts NOTIFY conflictsChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QStringList declared READ declared NOTIFY declaredChanged)
+    Q_PROPERTY(QString folderName READ folderName CONSTANT)
 
 public:
     explicit Engine(const Config &config, QObject *parent = nullptr);
@@ -56,6 +58,7 @@ public:
     QVariantList conflicts() const;
     bool busy() const;
     QStringList declared() const { return m_roots; }
+    QString folderName() const { return FOLDER; }
 
     // The glue's side
     Q_INVOKABLE void setRemote(const QStringList &docIds);
@@ -65,9 +68,14 @@ public:
     Q_INVOKABLE void resolve(const QString &path, bool keepLocal);
     // Reconciles now (as soon as the work under way is done)
     Q_INVOKABLE void sync();
+    // The cloud folders: folders named FOLDER at the library's root, from
+    // xochitl's metadata, oldest first (two tablets may each have made one)
+    Q_INVOKABLE QStringList folders() const;
+
+    static constexpr char FOLDER[] = "remarkable-sync-anything";
 
 signals:
-    void importRequested(const QString &fileUrl, const QString &visibleName);
+    void importRequested(const QString &fileUrl);
     void removeRequested(const QStringList &docIds);
     void conflictsChanged();
     void busyChanged();
@@ -84,6 +92,7 @@ private:
     };
 
     void reconcile();
+    QHash<QString, Upload>::iterator findUpload(const QString &url);
     void loadDeclarations();
     bool covered(const QString &path) const;
     QHash<QString, LocalFile> scanLocal();
@@ -117,6 +126,7 @@ private:
     QSet<QString> m_tooLarge;
     int m_counter = 0;
     bool m_dirty = false;
+    QElapsedTimer m_busySince;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QTimer m_periodic;

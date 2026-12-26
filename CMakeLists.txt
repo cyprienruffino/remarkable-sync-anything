@@ -17,6 +17,12 @@ target_include_directories(engine PUBLIC engine)
 target_link_libraries(engine PUBLIC envelope)
 set_target_properties(engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# envelope: reads and writes envelopes on a computer
+add_executable(envelope-tool tools/envelope.cpp)
+set_target_properties(envelope-tool PROPERTIES OUTPUT_NAME envelope)
+target_link_libraries(envelope-tool envelope)
+install(TARGETS envelope-tool)
+
 option(BUILD_TESTS "Build the tests" OFF)
 if(BUILD_TESTS)
     enable_testing()

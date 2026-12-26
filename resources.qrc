@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/remarkable-sync-anything">
+        <file alias="Glue.qml">qml/Glue.qml</file>
+    </qresource>
+</RCC>

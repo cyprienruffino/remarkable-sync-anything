@@ -1,0 +1,16 @@
+; Loads the glue (qml/Glue.qml) into xochitl's main view, which lives as
+; long as xochitl: it lists the cloud folder, imports and removes envelopes
+; for the engine, and shows conflicts. It is transparent to taps, but for
+; its conflict banner.
+AFFECT /qml/device/view/main/MainView.qml
+    TRAVERSE Background
+        LOCATE AFTER ALL
+        INSERT {
+            Loader {
+                anchors.fill: parent
+                z: 1000
+                source: "qrc:/remarkable-sync-anything/Glue.qml"
+            }
+        }
+    END TRAVERSE
+END AFFECT

@@ -17,6 +17,8 @@ namespace {
 constexpr int DEBOUNCE_MS = 2000;
 constexpr int PERIOD_MS = 10 * 60 * 1000;
 constexpr int RETRY_MS = 10 * 1000;
+// The glue's answers come within seconds; past this, they're given up on
+constexpr int STUCK_MS = 2 * 60 * 1000;
 constexpr char STAMP[] = "yyyyMMdd-HHmmss";
 
 // Paths never synced: xochitl's documents and this engine's own files
@@ -60,6 +62,8 @@ Engine::Engine(const Config &config, QObject *parent)
 {
     loadState();
     purgeTrash();
+    // Nothing is being uploaded yet: what's in the outbox is left over
+    QDir(m_config.stateDir + "/outbox").removeRecursively();
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(DEBOUNCE_MS);
     connect(&m_debounce, &QTimer::timeout, this, &Engine::reconcile);
@@ -108,13 +112,23 @@ void Engine::sync()
     reconcile();
 }
 
+// The upload of a file URL, however the URL is spelled (xochitl's are encoded)
+QHash<QString, Engine::Upload>::iterator Engine::findUpload(const QString &url)
+{
+    const QString file = QUrl(url).toLocalFile();
+    for (auto it = m_uploads.begin(); it != m_uploads.end(); ++it)
+        if (it->file == file) return it;
+    return m_uploads.end();
+}
+
 void Engine::imported(const QString &docId, const QString &sourceUrl)
 {
-    const auto it = m_uploads.find(sourceUrl);
+    const auto it = findUpload(sourceUrl);
     if (it == m_uploads.end()) return;
     const Upload up = *it;
     m_uploads.erase(it);
     QFile::remove(up.file);
+    QDir().rmdir(QFileInfo(up.file).path());
     QJsonObject entry = m_files.value(up.path).toObject();
     entry["base"] = up.sha256;
     m_files[up.path] = entry;
@@ -130,10 +144,11 @@ void Engine::imported(const QString &docId, const QString &sourceUrl)
 
 void Engine::importFailed(const QString &sourceUrl, const QString &reason)
 {
-    const auto it = m_uploads.find(sourceUrl);
+    const auto it = findUpload(sourceUrl);
     if (it == m_uploads.end()) return;
     emit message(QString("Couldn't upload %1: %2").arg(it->path, reason));
     QFile::remove(it->file);
+    QDir().rmdir(QFileInfo(it->file).path());
     m_uploads.erase(it);
     finishStep();
 }
@@ -165,6 +180,23 @@ void Engine::resolve(const QString &path, bool keepLocal)
     sync();
 }
 
+QStringList Engine::folders() const
+{
+    QList<QPair<qint64, QString>> found;
+    const QDir dir(m_config.xochitlDir);
+    for (const QString &name : dir.entryList({ "*.metadata" }, QDir::Files)) {
+        const auto data = readFile(dir.filePath(name));
+        const QJsonObject m = data ? QJsonDocument::fromJson(*data).object() : QJsonObject();
+        if (m.value("type") == "CollectionType" && m.value("visibleName") == FOLDER
+            && m.value("parent").toString().isEmpty() && !m.value("deleted").toBool())
+            found.append({ m.value("createdTime").toString().toLongLong(), name.chopped(9) });
+    }
+    std::sort(found.begin(), found.end());
+    QStringList ids;
+    for (const auto &f : found) ids.append(f.second);
+    return ids;
+}
+
 void Engine::finishStep()
 {
     emit busyChanged();
@@ -176,6 +208,12 @@ void Engine::reconcile()
     // Never before the glue said what the cloud holds: an empty folder
     // would read as everything deleted there
     if (!m_remoteKnown) return;
+    if (busy() && m_busySince.isValid() && m_busySince.elapsed() > STUCK_MS) {
+        emit message("No answer from xochitl's library: retrying");
+        for (const Upload &up : std::as_const(m_uploads)) QDir(QFileInfo(up.file).path()).removeRecursively();
+        m_uploads.clear();
+        m_removing.clear();
+    }
     if (busy()) {
         m_dirty = true;
         return;
@@ -222,6 +260,7 @@ void Engine::reconcile()
     }
     flushRemovals();
     saveState();
+    if (busy()) m_busySince.start();
     auto after = m_conflicts.keys();
     std::sort(after.begin(), after.end());
     auto was = before;
@@ -259,7 +298,10 @@ void Engine::apply(const PathInput &in, const Plan &p)
         const QByteArray pdf = encode(*data, h);
         const QString outbox = m_config.stateDir + "/outbox";
         QDir().mkpath(outbox);
-        const QString file = QString("%1/%2-%3.pdf").arg(outbox).arg(++m_counter).arg(path.section('/', -1));
+        // xochitl names the document after the file: the path, readable
+        const QString dir = QString("%1/%2").arg(outbox).arg(++m_counter);
+        QDir().mkpath(dir);
+        const QString file = dir + "/" + QString(path).replace('/', QString::fromUtf8(" \u203a ")) + ".pdf";
         QSaveFile out(file);
         if (!out.open(QIODevice::WriteOnly) || out.write(pdf) != pdf.size() || !out.commit()) {
             emit message(QString("Couldn't write %1").arg(file));
@@ -267,7 +309,7 @@ void Engine::apply(const PathInput &in, const Plan &p)
         }
         const QString url = QUrl::fromLocalFile(file).toString();
         m_uploads.insert(url, Upload{ path, sha256(*data), file, p.removeDocs, p.saveBeforeRemove });
-        emit importRequested(url, path);
+        emit importRequested(url);
         break;
     }
     case Plan::Download: {
@@ -484,8 +526,9 @@ void Engine::watch()
     for (const QString &root : m_roots) {
         const QFileInfo info(absolute(root));
         if (info.isDir() && !info.isSymLink()) {
+            // Folders, for files added or removed; files, for their changes
             want.append(info.filePath());
-            QDirIterator it(info.filePath(), QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden | QDir::NoSymLinks,
+            QDirIterator it(info.filePath(), QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden | QDir::NoSymLinks,
                 QDirIterator::Subdirectories);
             while (it.hasNext()) want.append(it.next());
         } else {

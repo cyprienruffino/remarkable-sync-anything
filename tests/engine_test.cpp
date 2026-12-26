@@ -65,14 +65,14 @@ struct Tablet {
         engine = std::make_unique<Engine>(c);
         Engine *e = engine.get();
         QObject::connect(e, &Engine::message, [this](const QString &m) { messages.append(m); });
-        QObject::connect(e, &Engine::importRequested, e, [this, e](const QString &url, const QString &) {
+        QObject::connect(e, &Engine::importRequested, e, [this, e](const QString &url) {
             QTimer::singleShot(0, e, [this, e, url] {
                 const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
                 const QByteArray pdf = read(QUrl(url).toLocalFile());
                 write(xochitl + "/" + id + ".pdf", pdf);
                 cloud.insert(id, pdf);
                 docs.append(id);
-                e->imported(id, url);
+                e->imported(id, QUrl(url).toString(QUrl::FullyEncoded));
                 e->setRemote(docs);
             });
         });
@@ -263,6 +263,40 @@ int main(int argc, char **argv)
         g.sync();
         CHECK(QFile::exists(g.file(X)));
         CHECK(g.trashed("x.txt") == 0);
+    }
+
+    // A changed file is noticed by itself, without a sync() call
+    {
+        Tablet w("w");
+        const QString W = ".local/share/app/watched.txt";
+        write(w.file(W), "first");
+        w.pull();
+        w.sync();
+        const int n = cloud.size();
+        write(w.file(W), "changed, and watched");
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < 4000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        bool found = false;
+        for (const QByteArray &pdf : std::as_const(cloud)) {
+            const auto e = decode(pdf);
+            if (e && e->file == "changed, and watched") found = true;
+        }
+        CHECK(found);
+        CHECK(cloud.size() == n);
+        if (!found) std::fprintf(stderr, "  messages: %s\n", qPrintable(w.messages.join(" | ")));
+    }
+
+    // The cloud folders, from xochitl's metadata, oldest first
+    {
+        Tablet h("h");
+        auto meta = [&](const QString &id, const QString &json) { write(h.xochitl + "/" + id + ".metadata", json.toUtf8()); };
+        meta("new", R"({"type": "CollectionType", "visibleName": "remarkable-sync-anything", "parent": "", "createdTime": "200"})");
+        meta("old", R"({"type": "CollectionType", "visibleName": "remarkable-sync-anything", "parent": "", "createdTime": "100"})");
+        meta("nested", R"({"type": "CollectionType", "visibleName": "remarkable-sync-anything", "parent": "old", "createdTime": "1"})");
+        meta("trashed", R"({"type": "CollectionType", "visibleName": "remarkable-sync-anything", "parent": "trash", "createdTime": "1"})");
+        meta("doc", R"({"type": "DocumentType", "visibleName": "remarkable-sync-anything", "parent": "", "createdTime": "1"})");
+        CHECK(h.engine->folders() == (QStringList{ "old", "new" }));
     }
 
     std::printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
