@@ -73,7 +73,8 @@ struct Tablet {
                 cloud.insert(id, pdf);
                 docs.append(id);
                 e->imported(id, QUrl(url).toString(QUrl::FullyEncoded));
-                e->setRemote(docs);
+                // The folder's listing comes later, as xochitl's may
+                QTimer::singleShot(300, e, [this, e] { e->setRemote(docs); });
             });
         });
         QObject::connect(e, &Engine::removeRequested, e, [this, e](const QStringList &ids) {
@@ -142,6 +143,12 @@ int main(int argc, char **argv)
     a.pull();
     a.sync();
     CHECK(cloud.size() == 1);
+    // reconciling before the listing has the new envelope: it's not taken
+    // for deleted in the cloud
+    a.engine->sync();
+    a.sync();
+    CHECK(QFile::exists(a.file(X)));
+    CHECK(a.trashed("x.txt") == 0);
     b.pull();
     b.sync();
     CHECK(read(b.file(X)) == "one");

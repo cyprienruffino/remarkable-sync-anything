@@ -151,6 +151,9 @@ private:
     QSet<QString> m_removing;
     QStringList m_toRemove;
     QSet<QString> m_tooLarge;
+    // Paths just uploaded, until the folder's next listing (which has the
+    // new envelope), with when
+    QHash<QString, QElapsedTimer> m_uploaded;
     int m_counter = 0;
     bool m_dirty = false;
     QElapsedTimer m_busySince;

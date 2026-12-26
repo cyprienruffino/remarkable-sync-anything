@@ -20,6 +20,8 @@ constexpr int PERIOD_MS = 10 * 60 * 1000;
 constexpr int RETRY_MS = 10 * 1000;
 // The glue's answers come within seconds; past this, they're given up on
 constexpr int STUCK_MS = 2 * 60 * 1000;
+// How long a just-uploaded version may be missing from the folder's listing
+constexpr int LISTING_MS = 2 * 60 * 1000;
 constexpr char STAMP[] = "yyyyMMdd-HHmmss";
 
 // Paths never synced: xochitl's documents and this engine's own files
@@ -122,6 +124,7 @@ void Engine::setRemote(const QStringList &docIds)
 {
     m_remote = docIds;
     m_remoteKnown = true;
+    m_uploaded.clear();
     m_debounce.start();
 }
 
@@ -148,6 +151,9 @@ void Engine::imported(const QString &docId, const QString &sourceUrl)
     m_uploads.erase(it);
     QFile::remove(up.file);
     QDir().rmdir(QFileInfo(up.file).path());
+    QElapsedTimer since;
+    since.start();
+    m_uploaded.insert(up.path, since);
     QJsonObject entry = m_files.value(up.path).toObject();
     entry["base"] = up.sha256;
     m_files[up.path] = entry;
@@ -265,6 +271,15 @@ void Engine::reconcile()
     QStringList sorted(paths.begin(), paths.end());
     sorted.sort();
     for (const QString &path : sorted) {
+        // Uploaded here, and the folder not listed since: the new envelope
+        // isn't known yet, and the file would read as deleted in the cloud
+        if (m_uploaded.contains(path)) {
+            if (m_uploaded[path].elapsed() > LISTING_MS) m_uploaded.remove(path);
+            else {
+                QTimer::singleShot(DEBOUNCE_MS, this, &Engine::reconcile);
+                continue;
+            }
+        }
         PathInput in;
         in.path = path;
         if (local.contains(path)) in.local = local[path];

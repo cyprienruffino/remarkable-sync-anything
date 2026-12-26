@@ -129,6 +129,8 @@ Item {
         // The engine picks its own imports out (others are the user's)
         function onImported(document, parent, url) {
             SyncAnything.imported("", String(url))
+            // The folder's listing, with the new document in it
+            glue.refresh()
         }
         function onFailed() {
             // Its arguments aren't known: any of them may be the URL
