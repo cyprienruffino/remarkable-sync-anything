@@ -51,6 +51,9 @@ class Engine : public QObject {
     Q_PROPERTY(QStringList declared READ declared NOTIFY declaredChanged)
     Q_PROPERTY(QString folderName READ folderName CONSTANT)
     Q_PROPERTY(QString documentPrefix READ documentPrefix CONSTANT)
+    Q_PROPERTY(QStringList userDeclared READ userDeclared NOTIFY declaredChanged)
+    Q_PROPERTY(QStringList log READ log NOTIFY logChanged)
+    Q_PROPERTY(qint64 lastSync READ lastSync NOTIFY logChanged)
 
 public:
     explicit Engine(const Config &config, QObject *parent = nullptr);
@@ -61,6 +64,9 @@ public:
     QStringList declared() const { return m_roots; }
     QString folderName() const { return FOLDER; }
     QString documentPrefix() const { return QString::fromUtf8(DOCUMENT_PREFIX); }
+    QStringList userDeclared() const { return m_userRoots; }
+    QStringList log() const { return m_log; }
+    qint64 lastSync() const { return m_lastSync; }
 
     // The glue's side
     Q_INVOKABLE void setRemote(const QStringList &docIds);
@@ -74,6 +80,17 @@ public:
     // xochitl's metadata, oldest first (two tablets may each have made one)
     Q_INVOKABLE QStringList folders() const;
 
+    // The app's side. declare and undeclare change the user's declarations
+    // (synced.d/user.json), and return an error, or "".
+    Q_INVOKABLE QString declare(const QString &path);
+    Q_INVOKABLE QString undeclare(const QString &path);
+    // A folder's entries, for picking paths: [{name, path, isDir}]
+    Q_INVOKABLE QVariantList listDirectory(const QString &path) const;
+    // The trash, newest first: [{file, path, when (ms), fromCloud}]
+    Q_INVOKABLE QVariantList trashEntries() const;
+    // Puts a trashed file back (the file there, if any, goes to the trash)
+    Q_INVOKABLE QString restore(const QString &trashFile);
+
     static constexpr char FOLDER[] = "remarkable-sync-anything";
     // Envelopes' names start with it (xochitl's views hide them by it)
     static constexpr char DOCUMENT_PREFIX[] = "\u21c5 ";
@@ -85,6 +102,7 @@ signals:
     void busyChanged();
     void declaredChanged();
     void message(const QString &text);
+    void logChanged();
 
 private:
     struct Upload {
@@ -112,9 +130,14 @@ private:
     void loadState();
     void saveState();
     QString absolute(const QString &path) const;
+    QString validDeclaration(const QString &path) const;
+    QString writeUserDeclarations(const QStringList &paths);
 
     Config m_config;
     QStringList m_roots;
+    QStringList m_userRoots;
+    QStringList m_log;
+    qint64 m_lastSync = 0;
     QStringList m_remote;
     bool m_remoteKnown = false;
     // Envelope headers by document (a document's PDF never changes)

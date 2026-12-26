@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QRegularExpression>
 #include <QUrl>
 
 namespace sync_anything {
@@ -27,6 +28,18 @@ const QStringList INTERNAL = {
     ".local/share/remarkable-sync-anything",
     ".local/state/remarkable-sync-anything",
     ".config/remarkable-sync-anything",
+};
+// Nor what belongs to one tablet: its keys, xochitl's settings (its cloud
+// tokens), the Nix store, caches
+const QStringList PER_DEVICE = {
+    ".ssh",
+    ".dropbear",
+    ".config/remarkable",
+    "nix",
+    ".nix-profile",
+    ".local/state/nix",
+    ".local/state/home-manager",
+    ".cache",
 };
 
 bool within(const QString &path, const QString &root)
@@ -70,6 +83,12 @@ Engine::Engine(const Config &config, QObject *parent)
     m_periodic.setInterval(PERIOD_MS);
     connect(&m_periodic, &QTimer::timeout, this, &Engine::reconcile);
     m_periodic.start();
+    // The last messages, for the app
+    connect(this, &Engine::message, this, [this](const QString &text) {
+        m_log.prepend(QDateTime::currentDateTime().toString("HH:mm ") + text);
+        while (m_log.size() > 50) m_log.removeLast();
+        emit logChanged();
+    });
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_debounce, qOverload<>(&QTimer::start));
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, &m_debounce, qOverload<>(&QTimer::start));
 }
@@ -261,6 +280,8 @@ void Engine::reconcile()
     flushRemovals();
     saveState();
     if (busy()) m_busySince.start();
+    m_lastSync = QDateTime::currentMSecsSinceEpoch();
+    emit logChanged();
     auto after = m_conflicts.keys();
     std::sort(after.begin(), after.end());
     auto was = before;
@@ -375,7 +396,7 @@ void Engine::flushRemovals()
 
 void Engine::loadDeclarations()
 {
-    QStringList roots;
+    QStringList roots, user;
     const QDir dir(m_config.declarations);
     for (const QString &name : dir.entryList({ "*.json" }, QDir::Files | QDir::Readable, QDir::Name)) {
         const auto data = readFile(dir.filePath(name));
@@ -387,13 +408,13 @@ void Engine::loadDeclarations()
         for (const QJsonValue &v : doc.object().value("paths").toArray()) {
             QString path = v.toString();
             while (path.endsWith('/')) path.chop(1);
-            const bool internal = std::any_of(INTERNAL.begin(), INTERNAL.end(),
-                [&](const QString &i) { return within(path, i) || within(i, path); });
-            if (!isSafePath(path) || internal) {
-                emit message(QString("Ignored the path \"%1\" in %2").arg(path, name));
+            const QString error = validDeclaration(path);
+            if (!error.isEmpty()) {
+                emit message(QString("Ignored the path \"%1\" in %2: %3").arg(path, name, error));
                 continue;
             }
             roots.append(path);
+            if (name == "user.json") user.append(path);
         }
     }
     // Paths within others are covered by them
@@ -403,8 +424,10 @@ void Engine::loadDeclarations()
         if (!std::any_of(roots.begin(), roots.end(), [&](const QString &o) { return o != r && within(r, o); }))
             kept.append(r);
     kept.sort();
-    if (kept != m_roots) {
+    user.sort();
+    if (kept != m_roots || user != m_userRoots) {
         m_roots = kept;
+        m_userRoots = user;
         emit declaredChanged();
     }
 }
@@ -568,6 +591,113 @@ void Engine::saveState()
     }).toJson();
     if (!out.open(QIODevice::WriteOnly) || out.write(json) != json.size() || !out.commit())
         emit message("Couldn't save the state");
+}
+
+QString Engine::validDeclaration(const QString &path) const
+{
+    if (!isSafePath(path)) return "not a path below the home folder";
+    if (std::any_of(INTERNAL.begin(), INTERNAL.end(), [&](const QString &i) { return within(path, i) || within(i, path); }))
+        return "xochitl's documents and this app's own files can't be synced";
+    if (std::any_of(PER_DEVICE.begin(), PER_DEVICE.end(), [&](const QString &i) { return within(path, i) || within(i, path); }))
+        return "this tablet's own (keys, xochitl's settings, Nix's store, caches) can't be synced";
+    return {};
+}
+
+QString Engine::writeUserDeclarations(const QStringList &paths)
+{
+    QDir().mkpath(m_config.declarations);
+    QSaveFile out(m_config.declarations + "/user.json");
+    const QByteArray json = QJsonDocument(QJsonObject{ { "paths", QJsonArray::fromStringList(paths) } }).toJson();
+    if (!out.open(QIODevice::WriteOnly) || out.write(json) != json.size() || !out.commit())
+        return "couldn't write " + out.fileName();
+    loadDeclarations();
+    watch();
+    m_debounce.start();
+    return {};
+}
+
+QString Engine::declare(const QString &path)
+{
+    QString p = path;
+    while (p.endsWith('/')) p.chop(1);
+    const QString error = validDeclaration(p);
+    if (!error.isEmpty()) return error;
+    loadDeclarations();
+    if (covered(p)) return "already synced";
+    QStringList paths = m_userRoots;
+    paths.append(p);
+    return writeUserDeclarations(paths);
+}
+
+QString Engine::undeclare(const QString &path)
+{
+    loadDeclarations();
+    if (!m_userRoots.contains(path)) return "declared by the configuration, not here";
+    QStringList paths = m_userRoots;
+    paths.removeAll(path);
+    return writeUserDeclarations(paths);
+}
+
+QVariantList Engine::listDirectory(const QString &path) const
+{
+    QVariantList out;
+    if (!path.isEmpty() && !isSafePath(path)) return out;
+    const QDir dir(path.isEmpty() ? m_config.home : absolute(path));
+    for (const QFileInfo &info : dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden | QDir::NoSymLinks,
+             QDir::DirsFirst | QDir::Name | QDir::IgnoreCase)) {
+        const QString rel = path.isEmpty() ? info.fileName() : path + "/" + info.fileName();
+        if (!validDeclaration(rel).isEmpty()) continue;
+        out.append(QVariantMap{ { "name", info.fileName() }, { "path", rel }, { "isDir", info.isDir() } });
+    }
+    return out;
+}
+
+QVariantList Engine::trashEntries() const
+{
+    QVariantList out;
+    const QDir trashDir(m_config.trashDir);
+    QStringList stamps = trashDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
+    for (const QString &stamp : stamps) {
+        const QDateTime when = QDateTime::fromString(stamp, STAMP);
+        const QDir dir(trashDir.filePath(stamp));
+        QDirIterator it(dir.path(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString file = it.next();
+            QString path = dir.relativeFilePath(file);
+            const bool fromCloud = path.contains(".from-cloud");
+            path.remove(QRegularExpression("\\.from-cloud(\\.\\d+)?$"));
+            path.remove(QRegularExpression("\\.\\d+$"));
+            out.append(QVariantMap{ { "file", file }, { "path", path }, { "when", when.toMSecsSinceEpoch() }, { "fromCloud", fromCloud } });
+        }
+    }
+    return out;
+}
+
+QString Engine::restore(const QString &trashFile)
+{
+    const QString root = QFileInfo(m_config.trashDir).absoluteFilePath() + "/";
+    const QString file = QFileInfo(trashFile).absoluteFilePath();
+    if (!file.startsWith(root) || !QFileInfo(file).isFile()) return "not in the trash";
+    QString path;
+    for (const QVariant &v : trashEntries()) {
+        const QVariantMap e = v.toMap();
+        if (e["file"].toString() == file) path = e["path"].toString();
+    }
+    if (path.isEmpty() || !isSafePath(path)) return "not in the trash";
+    m_trashStamp = QDateTime::currentDateTime().toString(STAMP);
+    if (QFileInfo::exists(absolute(path))) trash(path);
+    QDir().mkpath(QFileInfo(absolute(path)).path());
+    if (!QFile::rename(file, absolute(path))) return "couldn't move it back";
+    // Empty folders left in the trash go
+    QDir dir = QFileInfo(file).dir();
+    while (dir.absolutePath() + "/" != root && dir.isEmpty()) {
+        const QString name = dir.dirName();
+        dir.cdUp();
+        dir.rmdir(name);
+    }
+    emit message(QString("Restored %1").arg(path));
+    m_debounce.start();
+    return {};
 }
 
 QString Engine::absolute(const QString &path) const

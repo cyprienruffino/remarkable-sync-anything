@@ -287,6 +287,65 @@ int main(int argc, char **argv)
         if (!found) std::fprintf(stderr, "  messages: %s\n", qPrintable(w.messages.join(" | ")));
     }
 
+    // The app's side: declarations, browsing, the trash
+    {
+        Tablet u("u", {});
+        write(u.file("notes/a.txt"), "a");
+        write(u.file("notes/deeper/b.txt"), "b");
+        u.pull();
+        u.sync();
+        CHECK(u.engine->declare("notes/") == "");
+        CHECK(u.engine->declared() == QStringList{ "notes" });
+        CHECK(u.engine->userDeclared() == QStringList{ "notes" });
+        CHECK(u.engine->declare("notes/deeper") == "already synced");
+        CHECK(!u.engine->declare("../x").isEmpty());
+        CHECK(!u.engine->declare(".local/share/remarkable/xochitl").isEmpty());
+        CHECK(!u.engine->declare(".ssh").isEmpty());
+        CHECK(!u.engine->declare(".config/remarkable").isEmpty());
+        CHECK(!u.engine->declare(".config").isEmpty()); // holds both
+        CHECK(u.engine->declare(".config/remarkable-other") == "");
+        CHECK(u.engine->undeclare(".config/remarkable-other") == "");
+        u.sync();
+        int found = 0;
+        for (const QByteArray &pdf : std::as_const(cloud)) {
+            const auto h = readHeader(pdf);
+            if (h && h->path.startsWith("notes/")) ++found;
+        }
+        CHECK(found == 2);
+        // browsing hides xochitl's documents
+        bool sawLocal = false, sawNotes = false;
+        for (const QVariant &v : u.engine->listDirectory("")) sawNotes |= v.toMap()["name"] == "notes";
+        for (const QVariant &v : u.engine->listDirectory(".local/share")) sawLocal |= v.toMap()["name"] == "remarkable";
+        CHECK(sawNotes && !sawLocal);
+        CHECK(u.engine->listDirectory("../..").isEmpty());
+        // a deletion from elsewhere goes to the trash, and comes back
+        QString aDoc;
+        for (auto it = cloud.begin(); it != cloud.end(); ++it) {
+            const auto h = readHeader(it.value());
+            if (h && h->path == "notes/a.txt") aDoc = it.key();
+        }
+        cloud.remove(aDoc);
+        u.pull();
+        u.sync();
+        CHECK(!QFile::exists(u.file("notes/a.txt")));
+        const QVariantList trash = u.engine->trashEntries();
+        CHECK(trash.size() == 1 && trash[0].toMap()["path"] == "notes/a.txt");
+        CHECK(u.engine->restore(trash[0].toMap()["file"].toString()) == "");
+        CHECK(read(u.file("notes/a.txt")) == "a");
+        CHECK(u.engine->trashEntries().isEmpty());
+        CHECK(!u.engine->restore("/etc/passwd").isEmpty());
+        u.sync();
+        found = 0;
+        for (const QByteArray &pdf : std::as_const(cloud)) {
+            const auto h = readHeader(pdf);
+            if (h && h->path == "notes/a.txt") ++found;
+        }
+        CHECK(found == 1);
+        CHECK(u.engine->undeclare("notes") == "");
+        CHECK(u.engine->declared().isEmpty());
+        CHECK(!u.engine->log().isEmpty());
+    }
+
     // The cloud folders, from xochitl's metadata, oldest first
     {
         Tablet h("h");
